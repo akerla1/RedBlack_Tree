@@ -1,0 +1,385 @@
+\documentclass[acmsmall,nonacm]{acmart}
+\AtBeginDocument{\renewcommand{\figurename}{Slika}\renewcommand{\tablename}{Tabela}\renewcommand{\refname}{Reference}\renewcommand{\abstractname}{Sažetak}}
+\usepackage{float}
+\settopmatter{printacmref=false}
+\begin{document}
+\title{Red-Black stablo za rang-listu takmičara u realnom vremenu}
+\authorsaddresses{}
+\author{Amna Kerla}
+\affiliation{\institution{Elektrotehnički fakultet, Univerzitet u Sarajevu}\city{Sarajevo}\country{Bosna i Hercegovina}}
+\author{Emira Kurtović}
+\affiliation{\institution{Elektrotehnički fakultet, Univerzitet u Sarajevu}\city{Sarajevo}\country{Bosna i Hercegovina}}
+\renewcommand{\shortauthors}{Amna Kerla i Emira Kurtović}
+\begin{abstract}
+Implementirana je rang-lista takmičara nad Red-Black stablom zasnovanim na operaciji spajanja (join) i upoređena sa std::set, AVL stablom, običnim binarnim stablom pretrage i sortiranim nizom. Za 100.000 takmičara join stablo ažurira bodove brže od sortiranog niza, ali sporije od ostalih balansiranih stabala.
+\end{abstract}
+\renewcommand{\keywordsname}{Ključne riječi}
+\keywords{Red-Black stablo, join, rang-lista, strukture podataka}
+\begin{titlepage}
+\centering
+\includegraphics[width=3cm]{etf.png}\par\medskip
+Univerzitet u Sarajevu\par\smallskip
+Elektrotehnički fakultet\\Odsjek za Računarstvo i Informatiku\par
+\vspace{2.5cm}
+\rule{\linewidth}{1.2pt}\par\vspace{5mm}
+{\Large\bfseries Red-Black stablo za rang-listu takmičara\\[2mm] u realnom vremenu\par}
+\vspace{5mm}\rule{\linewidth}{1.2pt}\par
+\vspace{1.5cm}
+Projektni rad\\- Napredni algoritmi i strukture podataka -\par\bigskip
+\textbf{Studentice:}\\\textbf{Amna Kerla}\\\textbf{Emira Kurtović}\par
+\vfill
+Sarajevo,\\decembar 2026
+\end{titlepage}
+\makeatletter\let\@mkauthors\relax\makeatother
+\maketitle
+
+\section{Uvod}
+Rang-lista takmičara mora ostati sortirana dok se bodovi stalno mijenjaju. U sortiranom nizu jedna izmjena traži pomjeranje elemenata, što je O(n). Balansirano binarno stablo pretrage istu izmjenu radi u O(log n).
+
+Cilj projekta je implementirati Red-Black stablo i primijeniti ga na rang-listu s operacijama dodavanja, ažuriranja, brisanja, prikaza prvih N takmičara i određivanja mjesta pojedinog takmičara. Umjesto klasičnih algoritama popravke boja koristi se noviji pristup zasnovan na operaciji spajanja (join)~\cite{r6,r7}.
+
+\section{Pregled literature}
+\subsection{Osnove}
+Guibas i Sedgewick uveli su crveno-crni okvir za balansirana stabla 1978. godine~\cite{r1}. Standardni udžbenički algoritmi koriste roditeljske pokazivače i odvojene procedure popravke nakon umetanja i brisanja~\cite{r2}.
+
+\subsection{Pojednostavljivanje algoritama}
+Sedgewickovo lijevo-nagnuto stablo (LLRB) smanjuje broj slučajeva tako što ograničava položaj crvenih čvorova~\cite{r3}. Germane i Might obrađuju brisanje u funkcionalnom okruženju, gdje je ono poznato kao najteži dio strukture~\cite{r4}. Moy nastavlja tu liniju i pojednostavljuje i umetanje i brisanje, bez žrtvovanja efikasnosti~\cite{r8}.
+
+\subsection{Srodne strukture}
+Haeupler, Sen i Tarjan posmatraju AVL, Red-Black i nova WAVL stabla kroz zajednički pojam ranga čvora~\cite{r5}. WAVL stablo pri brisanju treba najviše dvije rotacije, a Red-Black stablo do tri.
+
+\subsection{Pristup zasnovan na spajanju}
+Blelloch, Ferizovic i Sun pokazali su da je dovoljno za svaku vrstu balansiranog stabla napisati jednu funkciju join, a umetanje, brisanje, dijeljenje i skupovne operacije zatim se izražavaju preko nje~\cite{r6,r7}. Samo join zavisi od pravila balansiranja. Isti algoritmi pogodni su i za paralelno izvršavanje.
+
+\subsection{Novija poređenja i prijedlozi}
+Brown (2025) je uporedio AVL stablo i tri varijante Red-Black stabla~\cite{r9}. Klasična (bottom-up) varijanta bila je brža od AVL stabla pri umetanju i brisanju nasumičnih ključeva. Kod uzastopnih ključeva AVL je bio brži pri umetanju, a sporiji pri brisanju. LLRB je bio najsporiji, pa jednostavniji kod ne znači i brži program.
+
+Zegour (2026) predlaže strukturu ekvivalentnu Red-Black stablu s drugačijim brisanjem~\cite{r10}. U njegovim simulacijama, pri izmiješanom umetanju i brisanju, izvršavanje je bilo oko 5 \% brže, uz neznatno više rotacija. To su rezultati jednog autora na cjelobrojnim ključevima, pa ih treba uzeti s oprezom.
+
+\subsection{Zaključak pregleda i izbor pristupa}
+\begin{table}[H]
+\caption{Poređenje pristupa balansiranju}
+\small
+\begin{tabular}{lp{0.32\linewidth}p{0.42\linewidth}}
+\toprule
+Pristup & Prednost & Ograničenje za ovaj projekat \\
+\midrule
+Klasični~\cite{r2} & poznat i brz & roditeljski pokazivači, mnogo slučajeva pri brisanju \\
+LLRB~\cite{r3} & kraći kod & sporiji u mjerenjima~\cite{r9} \\
+Zegour~\cite{r10} & manje promjena boja pri brisanju & nov i još slabo provjeren \\
+Join~\cite{r6,r7} & jedna ključna operacija, bez posebne popravke nakon brisanja & rekurzivan, svaka izmjena dijeli i spaja stablo \\
+\bottomrule
+\end{tabular}
+\end{table}
+Odabran je pristup zasnovan na spajanju. Primjena je sekvencijalna, pa se paralelizam ne koristi.
+
+\section{Teoretska obrada}
+\subsection{Svojstva Red-Black stabla}
+\begin{enumerate}
+\item Svaki čvor je crven ili crn.
+\item Korijen je crn.
+\item Svi prazni listovi (NIL) su crni.
+\item Crveni čvor nema crveno dijete.
+\item Sve putanje od čvora do NIL listova sadrže isti broj crnih čvorova.
+\end{enumerate}
+Broj crnih čvorova na tim putanjama naziva se crna visina. Stablo s n čvorova ima visinu najviše 2$\cdot$log$_2$(n+1)~\cite{r2}. Za n = 100.000 to je oko 33.
+
+\subsection{Operacija join}
+join(L, m, R) prima dva Red-Black stabla i čvor m, pri čemu su svi ključevi u L manji od ključa m, a svi u R veći. Rezultat je jedno ispravno stablo.
+
+Ako L i R imaju jednaku crnu visinu (i crne korijene), m postaje crveni korijen s djecom L i R. Ako je L viši, algoritam se spušta desnom ivicom stabla L do crnog čvora čija je crna visina jednaka visini R i tu ubacuje crveni čvor m. Pri povratku se eventualna dva uzastopna crvena čvora rješavaju jednim prebojavanjem i jednom lijevom rotacijom. Slučaj višeg R je simetričan. Cijena je proporcionalna razlici crnih visina.
+
+\subsection{Operacije izvedene iz join}
+\begin{itemize}
+\item split(T, k) dijeli stablo na ključeve manje od k i veće od k.
+\item Umetanje: split po novom ključu, zatim join s novim čvorom u sredini.
+\item Brisanje: split po ključu, zatim se najveći čvor lijevog dijela izdvoji i upotrijebi za spajanje s desnim.
+\end{itemize}
+Sve tri operacije rade u O(log n)~\cite{r7}.
+
+\subsection{Proširenje veličinom podstabla}
+Svaki čvor pamti broj čvorova u svom podstablu~\cite{r2}. Tako se mjesto takmičara dobija jednim spustom od korijena, u O(log n), sabiranjem veličina desnih podstabala.
+
+\begin{table}[H]
+\caption{Složenost operacija}
+\small
+\begin{tabular}{ll}
+\toprule
+Operacija & Vrijeme \\
+\midrule
+dodavanje, brisanje, ažuriranje & O(log n) \\
+mjesto takmičara & O(log n) \\
+prvih N takmičara & O(log n + N) \\
+memorija & O(n) \\
+\bottomrule
+\end{tabular}
+\end{table}
+\section{Implementacijski detalji}
+\subsection{Organizacija koda i alati}
+Kod je pisan u C++14 i koristi samo standardnu biblioteku. Datoteka rbtree.hpp sadrži generičko stablo, leaderboard.hpp rang-listu, main.cpp demonstraciju, a test\_rbtree.cpp testove stabla i rang-liste. Za poređenje su dodati baselines.hpp (sortirani niz, obično i AVL stablo), test\_baselines.cpp, benchmark.cpp, skripta generisi.py (podaci) i grafikoni.py (grafikoni, biblioteka Matplotlib). Za prevođenje su korišteni g++ i MSVC, a za provjeru memorije AddressSanitizer i UndefinedBehaviorSanitizer.
+
+Link na javni repozitorij: \url{https://github.com/akerla1/RedBlack_Tree}
+
+\subsection{Predstavljanje čvorova}
+Čvorovi se čuvaju u jednom std::vector nizu, a veze su 32-bitni indeksi umjesto pokazivača. Indeks 0 je NIL. Obrisana mjesta se ponovo koriste. Roditeljski pokazivač nije potreban jer se stablo popravlja pri povratku iz rekurzije. Za cjelobrojni ključ čvor zauzima 20 bajtova.
+
+Ključ rang-liste je par (bodovi, ID). Kod istih bodova bolje je plasiran manji ID. Heš tabela (std::unordered\_map) povezuje ID s imenom i bodovima.
+
+\subsection{Pseudokod}
+{\small\begin{verbatim}
+joinDesno(L, m, R):
+    ako je L crn i bh(L) = bh(R):
+        vrati crveni čvor(L, m, R)
+    L.desno = joinDesno(L.desno, m, R)
+    ako je L crn, L.desno crven i L.desno.desno crven:
+        L.desno.desno oboji u crno
+        vrati rotirajLijevo(L)
+    vrati L
+
+join(L, m, R):
+    korijene od L i R oboji u crno
+    ako je bh(L) > bh(R):
+        T = joinDesno(L, m, R)
+        ako su T i T.desno crveni: T oboji u crno
+        vrati T
+    ako je bh(R) > bh(L):
+        simetrično s joinLijevo
+    vrati crveni čvor(L, m, R)
+
+umetni(k):
+    (L, _, R) = split(korijen, k)
+    korijen = join(L, noviČvor(k), R)
+    korijen oboji u crno
+
+obriši(k):
+    (L, _, R) = split(korijen, k)
+    ako je L prazno: korijen = R
+    inače:
+        (L', m) = izdvojiNajveći(L)
+        korijen = join(L', m, R)
+    korijen oboji u crno
+\end{verbatim}}
+\section{Odabrani primjeri i provjera ispravnosti}
+\subsection{Primjer rang-liste}
+Unose se Amar (120), Lejla (150), Tarik (90), Nejra (150) i Dino (70). Zatim Tarik dobija 200 bodova, a Lejla se briše.
+
+\begin{table}[H]
+\caption{Primjer rang-liste prije i poslije izmjena}
+\small
+\begin{tabular}{lll}
+\toprule
+Mjesto & Prije izmjena & Poslije izmjena \\
+\midrule
+1 & Lejla (150) & Tarik (200) \\
+2 & Nejra (150) & Nejra (150) \\
+3 & Amar (120) & Amar (120) \\
+4 & Tarik (90) & Dino (70) \\
+5 & Dino (70) &  \\
+\bottomrule
+\end{tabular}
+\end{table}
+Demo program dodatno ispisuje najboljeg (Tarik) i najlošijeg takmičara (Dino) te mjesto takmičara Amara (3). Nejra ima isti broj bodova kao Lejla, ali veći ID, pa je prije izmjena iza nje.
+
+\subsection{Testovi}
+Stablo se testira diferencijalno: isti nasumični niz operacija izvršava se nad RBTree i nad std::set, koji služi kao referenca. Za 20 različitih sjemena izvodi se po 5.000 umetanja i brisanja. Nakon svake operacije provjeravaju se povratna vrijednost, veličina, broj većih ključeva i svojstva stabla (crn korijen, bez dva uzastopna crvena čvora, jednake crne visine, ispravne veličine podstabala i poredak).
+
+Dodatno se umeće 100.000 rastućih i 100.000 opadajućih ključeva te se provjerava ispravnost stabla. Za rang-listu se provjeravaju dupli ID, isti broj bodova, nepostojeći takmičar, prazna lista te najbolji i najlošiji takmičar.
+
+Sortirani niz, obično i AVL stablo testiraju se na isti način (10 sjemena po 5.000 operacija), a za AVL stablo se provjerava i granica visine od približno 1,44$\cdot$log$_2$n. Benchmark uz to zaustavlja izvršavanje ako neka struktura da drugačiji poredak prvih 100 takmičara.
+
+\section{Poređene strukture, podaci i postavka mjerenja}
+Sve strukture koriste isti ključ (bodovi, ID) i iste operacije: umetanje, brisanje i dohvat prvih N elemenata.
+
+\begin{table}[H]
+\caption{Poređene strukture}
+\small
+\begin{tabular}{lp{0.42\linewidth}p{0.28\linewidth}}
+\toprule
+Struktura & Opis & Umetanje / brisanje \\
+\midrule
+RB join & naše stablo zasnovano na operaciji join & O(log n) \\
+std::set & standardna biblioteka (Red-Black stablo u MSVC biblioteci) & O(log n) \\
+AVL & vlastita iterativna implementacija & O(log n) \\
+BST & isto, bez balansiranja & O(log n) u prosjeku, O(n) najgore \\
+Sortirani niz & std::vector s binarnom pretragom & O(n) \\
+\bottomrule
+\end{tabular}
+\end{table}
+Skupovi podataka su sintetički. Skripta data/generisi.py (sjeme 42) pravi CSV datoteke s 1.000, 10.000, 50.000 i 100.000 takmičara, s poljima ID, ime i bodovi (cijeli broj od 0 do 10.000, uniformno). Zbog ograničenog raspona mnogi takmičari imaju isti broj bodova, što provjerava i pravilo poretka po ID-u.
+
+Posmatraju se dva redoslijeda prijavljivanja: nasumičan (po ID-u, bodovi slučajni) i rastući po ključu. Nakon izgradnje strukture izvodi se 10.000 ažuriranja slučajno odabranih takmičara (brisanje i ponovno umetanje s novim brojem bodova), a zatim 10.000 upita za prvih 10. Sve strukture dobijaju isti niz izmjena.
+
+Mjerenja su izvedena na laptopu s procesorom AMD Ryzen 5 5500H, pod Windows 11, s prevodiocem MSVC 19.44 (Visual Studio 2022) u Release konfiguraciji, pomoću std::chrono::steady\_clock. Prikazan je medijan tri ponavljanja. Izrođeni BST kod rastućeg redoslijeda mjeren je samo jednom. Heš tabela ID $\rightarrow$ takmičar nije uključena jer je jednaka za sve strukture.
+
+\section{Rezultati i analiza}
+\subsection{Izgradnja rang-liste}
+\begin{table}[H]
+\caption{Izgradnja, nasumičan redoslijed (ms)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & n = 1.000 & n = 10.000 & n = 50.000 & n = 100.000 \\
+\midrule
+RB join & 0,40 & 5,66 & 37,23 & 105,10 \\
+std::set & 0,18 & 1,56 & 10,93 & 34,37 \\
+AVL & 0,12 & 1,73 & 11,39 & 28,00 \\
+BST & 0,10 & 1,31 & 8,45 & 28,30 \\
+Sortirani niz & 0,08 & 4,42 & 94,37 & 489,77 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[H]
+\caption{Izgradnja, rastući redoslijed (ms)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & n = 1.000 & n = 10.000 & n = 50.000 & n = 100.000 \\
+\midrule
+RB join & 0,42 & 5,93 & 37,07 & 91,44 \\
+std::set & 0,09 & 0,92 & 5,53 & 11,00 \\
+AVL & 0,08 & 0,91 & 6,00 & 14,08 \\
+BST & 1,03 & 108,47 & 3764,86 & 13322,20 \\
+Sortirani niz & 0,03 & 0,23 & 1,89 & 2,57 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]
+\includegraphics[width=\linewidth]{image1.png}
+\caption{Vrijeme umetanja n takmičara (logaritamske ose)}
+\Description{Vrijeme umetanja n takmičara (logaritamske ose)}
+\end{figure}
+Kod nasumičnog redoslijeda za n = 100.000 sortirani niz je najsporiji (490 ms), jer svako umetanje pomjera dio niza. Naše stablo treba 105 ms, a AVL 28 ms.
+
+Kod rastućeg redoslijeda sortirani niz je najbrži (2,57 ms), jer svaki novi element ide na kraj. Obični BST se izrađa u listu i treba oko 13 s, dok balansirana stabla ostaju ispod 100 ms.
+
+\subsection{Ažuriranje bodova}
+\begin{table}[H]
+\caption{Ažuriranje, nasumičan redoslijed (ms)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & n = 1.000 & n = 10.000 & n = 50.000 & n = 100.000 \\
+\midrule
+RB join & 10,05 & 15,68 & 21,85 & 36,47 \\
+std::set & 2,67 & 4,19 & 6,97 & 12,30 \\
+AVL & 1,98 & 3,16 & 5,20 & 6,22 \\
+BST & 1,31 & 2,30 & 3,73 & 7,72 \\
+Sortirani niz & 2,05 & 13,47 & 67,27 & 156,32 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[H]
+\caption{Ažuriranje, rastući redoslijed (ms)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & n = 1.000 & n = 10.000 & n = 50.000 & n = 100.000 \\
+\midrule
+RB join & 9,98 & 15,26 & 22,65 & 24,67 \\
+std::set & 2,87 & 3,99 & 11,06 & 12,54 \\
+AVL & 1,92 & 2,98 & 5,40 & 6,19 \\
+BST & 4,54 & 125,79 & 1080,58 & 1864,97 \\
+Sortirani niz & 2,01 & 12,53 & 89,30 & 156,99 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]
+\includegraphics[width=\linewidth]{image2.png}
+\caption{Vrijeme 10.000 ažuriranja}
+\Description{Vrijeme 10.000 ažuriranja}
+\end{figure}
+Ovo je najvažnija operacija za rang-listu. Vrijeme sortiranog niza raste približno linearno. Za n = 1.000 on je oko pet puta brži od našeg stabla, za n = 10.000 i dalje nešto brži, a za n = 50.000 oko tri puta sporiji. Za n = 100.000 odnos je 156 ms prema 36 ms.
+
+Naše join stablo je ipak sporije od ostalih balansiranih stabala, za n = 100.000 oko šest puta od AVL stabla. Svako brisanje i umetanje prvo provjerava postoji li ključ, zatim rekurzivno dijeli stablo i ponovo ga spaja, pri čemu se na putu do korijena više puta poziva join. Klasični postupak mijenja samo mali dio stabla.
+
+Kod nasumičnih ključeva obični BST je približno jednako brz kao AVL, jer je takvo stablo u prosjeku plitko. Nakon rastućeg unosa on ostaje dubok i nakon 10.000 izmjena.
+
+\subsection{Dohvat prvih N takmičara}
+\begin{table}[H]
+\caption{Prvih 10, nasumičan redoslijed (ms)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & n = 1.000 & n = 10.000 & n = 50.000 & n = 100.000 \\
+\midrule
+RB join & 0,78 & 0,87 & 0,87 & 1,12 \\
+std::set & 2,95 & 3,12 & 3,09 & 5,07 \\
+AVL & 5,07 & 5,82 & 6,22 & 7,74 \\
+BST & 4,84 & 5,53 & 5,72 & 6,63 \\
+Sortirani niz & 0,40 & 0,45 & 0,41 & 0,44 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[H]
+\caption{Prvih 10, rastući redoslijed (ms)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & n = 1.000 & n = 10.000 & n = 50.000 & n = 100.000 \\
+\midrule
+RB join & 0,76 & 0,94 & 0,96 & 1,00 \\
+std::set & 2,85 & 3,01 & 3,15 & 3,45 \\
+AVL & 5,33 & 5,71 & 6,43 & 6,61 \\
+BST & 10,05 & 97,02 & 1461,34 & 2208,18 \\
+Sortirani niz & 0,39 & 0,40 & 0,69 & 0,41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]
+\includegraphics[width=\linewidth]{image3.png}
+\caption{Vrijeme 10.000 upita za prvih 10 takmičara}
+\Description{Vrijeme 10.000 upita za prvih 10 takmičara}
+\end{figure}
+Sortirani niz je najbrži jer samo kopira posljednjih N elemenata. Među stablima je naše najbrže. Razlika potiče uglavnom od načina obilaska (rekurzija uz unaprijed rezervisan vektor, naspram eksplicitnog steka ili iteratora), a ne od pravila balansiranja.
+
+\subsection{Visina, rotacije i memorija}
+\begin{table}[H]
+\caption{Visina, rotacije i memorija za n = 100.000 (nasumičan / rastući unos)}
+\small
+\begin{tabular}{lrrrr}
+\toprule
+Struktura & Visina & Rot. umetanje & Rot. ažuriranje & Bajta/čvor \\
+\midrule
+RB join & 23 / 17 & 258072 / 49979 & 51301 / 49107 & 24 \\
+AVL & 20 / 17 & 86671 / 99983 & 9657 / 3548 & 20 \\
+BST & 49 / 100000 & 0 / 0 & 0 / 0 & 20 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[H]
+\includegraphics[width=\linewidth]{image4.png}
+\caption{Visina stabla nakon izgradnje}
+\Description{Visina stabla nakon izgradnje}
+\end{figure}
+Visina našeg stabla je 23 kod nasumičnog i 17 kod rastućeg unosa, znatno ispod teorijske granice od oko 33. AVL stablo je nešto niže (20 i 17), a obični BST kod rastućeg unosa ima visinu 100.000.
+
+Očekivali smo manje rotacija nego kod AVL stabla. To se potvrdilo samo pri rastućoj izgradnji (oko 50.000 prema 100.000). Kod nasumičnog unosa i ažuriranja naša implementacija radi znatno više rotacija, pri ažuriranju oko 5 po izmjeni, a AVL oko 1 ili manje. Uzrok su ponovljena spajanja unutar split, pa se poznata prednost klasičnog Red-Black stabla ne prenosi na join varijantu.
+
+Čvor našeg stabla zauzima 24 bajta, AVL i BST čvor 20, a element niza 8 bajtova. Za 100.000 takmičara to je približno 2,4 MB, 2,0 MB i 0,8 MB, bez rezervnog kapaciteta vektora i heš tabele. Memorija za std::set zavisi od biblioteke i alokatora i nije mjerena.
+
+\subsection{Ograničenja mjerenja}
+Mjereno je na jednom računaru, sa sintetičkim uniformnim bodovima i malim brojem ponavljanja, pa apsolutna vremena treba posmatrati orijentaciono. Kratka mjerenja (ispod 1 ms) posebno su osjetljiva na šum i stanje keš memorije. std::set koristi zasebno alocirane čvorove, a naše strukture čvorove u vektoru, pa poređenje ne izoluje samo algoritam.
+
+\section{Zaključak i moguća proširenja}
+Implementirana je rang-lista nad Red-Black stablom zasnovanim na operaciji join, s dodavanjem, ažuriranjem, brisanjem, prikazom prvih N, najboljeg i najlošijeg takmičara te određivanjem mjesta. Stablo ostaje balansirano bez obzira na redoslijed unosa i za velike n jasno je brže od sortiranog niza pri ažuriranju.
+
+Mjerenja istovremeno pokazuju da join pristup u sekvencijalnoj primjeni nije najbrži: AVL i std::set ažuriraju nekoliko puta brže. Njegova prednost je jednostavnost, jer balansiranje zavisi od jedne operacije i nema posebnih slučajeva popravke pri brisanju. Za male liste (nekoliko hiljada takmičara) sortirani niz je sasvim dobar izbor.
+
+Moguća proširenja su: umetanje i brisanje koji pozivaju join samo pri povratku iz spuštanja umjesto punog split, izmjena ključa bez prethodne provjere postojanja, grupna ažuriranja pomoću operacije union, paralelizacija~\cite{r6,r7} i poređenje s klasičnom implementacijom koja takođe čuva veličine podstabala.
+
+\section*{Korištenje AI alata}
+Model Claude Sonnet 5.6 (Anthropic) korišten je za pretragu literature, prijedlog pristupa, pisanje koda i testova (uključujući alternativne strukture i benchmark), izradu grafikona, analizu rezultata te pisanje nacrta teksta izvještaja, a zatim i za prebacivanje izvještaja u LaTeX (ACM format) i provjeru referenci.
+
+\begin{thebibliography}{10}
+\bibitem{r1} L. J. Guibas and R. Sedgewick, ``A dichromatic framework for balanced trees,'' in Proc. 19th Annu. Symp. Foundations of Computer Science, 1978, pp. 8–21.
+\bibitem{r2} T. H. Cormen, C. E. Leiserson, R. L. Rivest, and C. Stein, Introduction to Algorithms, 4th ed. MIT Press, 2022.
+\bibitem{r3} R. Sedgewick, ``Left-leaning red-black trees,'' 2008.
+\bibitem{r4} K. Germane and M. Might, ``Deletion: The curse of the red-black tree,'' J. Funct. Program., vol. 24, no. 4, pp. 423–433, 2014. \url{https://doi.org/10.1017/S0956796814000227}
+\bibitem{r5} B. Haeupler, S. Sen, and R. E. Tarjan, ``Rank-balanced trees,'' ACM Trans. Algorithms, vol. 11, no. 4, art. 30, 2015. \url{https://doi.org/10.1145/2689412}
+\bibitem{r6} G. E. Blelloch, D. Ferizovic, and Y. Sun, ``Just join for parallel ordered sets,'' in Proc. ACM SPAA, 2016. \url{https://doi.org/10.1145/2935764.2935768}
+\bibitem{r7} G. E. Blelloch, D. Ferizovic, and Y. Sun, ``Joinable parallel balanced binary trees,'' ACM Trans. Parallel Comput., vol. 9, no. 2, art. 7, 2022. \url{https://doi.org/10.1145/3512769}
+\bibitem{r8} C. Moy, ``Faster, simpler red-black trees,'' in Trends in Functional Programming, LNCS 13868, Springer, 2023, pp. 36–50. \url{https://doi.org/10.1007/978-3-031-38938-2_3}
+\bibitem{r9} R. A. Brown, ``Comparative performance of the AVL tree and three variants of the red-black tree,'' Softw. Pract. Exp., vol. 55, no. 9, pp. 1607–1615, 2025. \url{https://doi.org/10.1002/spe.3437}
+\bibitem{r10} D.-E. Zegour, ``Efficient binary search tree: An alternative to red-black trees with simplified algorithms and enhanced deletion performance,'' WSEAS Trans. Comput. Res., vol. 14, 2026. \url{https://doi.org/10.37394/232018.2026.14.17}
+\end{thebibliography}
+\end{document}
