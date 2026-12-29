@@ -53,6 +53,21 @@ public:
         return out;
     }
 
+    // Najbolji i najlosiji takmicar; false ako je lista prazna
+    bool best(Entry& out) const {
+        std::vector<Entry> t = top(1);
+        if (t.empty()) return false;
+        out = t[0];
+        return true;
+    }
+
+    bool worst(Entry& out) const {
+        const ScoreKey* k = tree_.smallest();
+        if (!k) return false;
+        out = Entry{k->id, players_.at(k->id).name, k->score};
+        return true;
+    }
+
     // Mjesto od 1; 0 ako ID ne postoji
     std::size_t rank(int id) const {
         auto it = players_.find(id);

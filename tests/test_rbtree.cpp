@@ -41,5 +41,10 @@ int main() {
     CHECK(b.update(2, 11) && b.rank(2) == 1);
     CHECK(b.remove(2) && !b.remove(2) && !b.update(2, 5));
     CHECK(b.rank(2) == 0 && b.size() == 1 && b.top(5).size() == 1);
+    Leaderboard::Entry e;
+    CHECK(b.best(e) && e.id == 1 && b.worst(e) && e.id == 1);
+    CHECK(b.add(3, "C", 5) && b.worst(e) && e.id == 3);
+    Leaderboard empty;
+    CHECK(!empty.best(e) && !empty.worst(e));
     std::cout << "Svi testovi prosli\n";
 }

@@ -72,6 +72,16 @@ public:
         return out;
     }
 
+    // Najmanji kljuc; nullptr ako je stablo prazno.
+    const Key* smallest() const {
+        Index t = root_;
+        if (!t) return nullptr;
+        while (nodes_[t].left) t = nodes_[t].left;
+        return &nodes_[t].key;
+    }
+
+    static std::size_t nodeBytes() { return sizeof(Node); }
+
     // Provjera boja, crnih visina, velicina i poretka (za testove).
     bool valid() const {
         if (nodes_[root_].red) return false;

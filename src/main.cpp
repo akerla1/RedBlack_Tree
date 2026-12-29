@@ -21,5 +21,8 @@ int main() {
     b.remove(2);
     std::cout << "\nPoslije izmjena:\n";
     print(b);
+    Leaderboard::Entry e;
+    if (b.best(e)) std::cout << "\nNajbolji: " << e.name;
+    if (b.worst(e)) std::cout << "\nNajlosiji: " << e.name;
     std::cout << "\nAmar je na mjestu " << b.rank(1) << '\n';
 }
